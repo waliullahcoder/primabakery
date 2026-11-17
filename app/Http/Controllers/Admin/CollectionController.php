@@ -97,43 +97,71 @@ class CollectionController extends Controller
      */
     public function create(Request $request)
     {
+        // Payment type onujayi account head
         if ($request->ajax() && $request->has('get_heads')) {
-            if ($request->type == 'Cash') {
-                $cash_heads = CoaSetup::with('parent')->whereHas('parent', function ($query) {
-                    $query->where('head_name', 'Cash In Hand');
-                })->get();
-            }
-            if ($request->type == 'Bank') {
-                $cash_heads = CoaSetup::with('parent')->whereHas('parent', function ($query) {
-                    $query->where('head_name', 'Cash In Bank');
-                })->get();
-            }
+            $parentName = $request->type == 'Bank' ? 'Cash In Bank' : 'Cash In Hand';
+
+            $cash_heads = CoaSetup::with('parent')->whereHas('parent', function ($query) use ($parentName) {
+                $query->where('head_name', $parentName);
+            })->get();
+
             return response()->json(['status' => 'success', 'cash_heads' => $cash_heads]);
         }
 
+        // Client er balance + due sale list
         if ($request->ajax()) {
             $client = Client::findOrFail($request->client_id);
+
             if (is_null($client->chain_client_id)) {
                 $client_id = [$request->client_id];
             } else {
-                $client_id = Client::where('chain_client_id', $client->chain_client_id)->get(['id'])->pluck('id');
+                $client_id = Client::where('chain_client_id', $client->chain_client_id)->pluck('id')->toArray();
             }
+
             $total_sale_amount = Sales::whereIn('client_id', $client_id)->sum(DB::raw('total_amount - discount'));
             $total_paid_amount = Collection::whereIn('client_id', $client_id)->where('collection_type', '!=', 'adjust')->sum('amount');
-            $returnAmount = SalesReturn::whereIn('client_id', $client_id)->sum('amount');
-            $balance = ($total_paid_amount + $returnAmount) - $total_sale_amount;
+            $returnAmount      = SalesReturn::whereIn('client_id', $client_id)->sum('amount');
+            $balance           = ($total_paid_amount + $returnAmount) - $total_sale_amount;
 
-            $sales = DB::table('view_collectionable_sales')->where('collectionable_amount', '>', 0)->where('client_id', $request->client_id)->get();
+            // view_collectionable_sales er poriborte direct table
+            $sales = DB::table('sales as s')
+                ->join('sales_lists as sl', 'sl.sales_id', '=', 's.id')
+                ->leftJoin('clients as c', 'c.id', '=', 's.client_id')
+                ->whereNull('s.deleted_at')
+                ->where('s.client_id', $request->client_id)
+                ->groupBy(
+                    's.id', 's.company_id', 's.store_id', 's.client_id', 'c.name',
+                    's.invoice', 's.date', 's.total_amount', 's.total_paid', 's.discount'
+                )
+                ->selectRaw('
+                    s.id,
+                    s.company_id,
+                    s.store_id,
+                    s.client_id,
+                    c.name as client_name,
+                    s.invoice,
+                    s.date,
+                    s.total_amount,
+                    s.total_paid,
+                    s.discount,
+                    COALESCE(SUM(sl.returned_amount), 0) as returned_amount,
+                    (s.total_amount - COALESCE(SUM(sl.returned_amount), 0) - s.discount - s.total_paid) as collectionable_amount
+                ')
+                ->havingRaw('collectionable_amount > 0')
+                ->orderBy('s.id')
+                ->get();
+
             return response()->json(['status' => 'success', 'balance' => $balance, 'sales' => $sales]);
         }
 
-        $title = 'Add New Collection';
-        $clients = Client::where('status', 1)->orderBy('name', 'asc')->get();
-        $staffs = Staff::where('status', 1)->where('type', 'sales')->orderBy('name', 'asc')->get();
+        $title      = 'Add New Collection';
+        $clients    = Client::where('status', 1)->orderBy('name', 'asc')->get();
+        $staffs     = Staff::where('status', 1)->where('type', 'sales')->orderBy('name', 'asc')->get();
         $payment_no = $this->invoice();
         $cash_heads = CoaSetup::with('parent')->whereHas('parent', function ($query) {
             $query->where('head_name', 'Cash In Hand');
         })->get();
+
         return view('admin.collection.create', compact('title', 'clients', 'staffs', 'payment_no', 'cash_heads'));
     }
 
