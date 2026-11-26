@@ -1562,7 +1562,7 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
                     $squery->where('region_id', $region_id);
                 });
             }
-            if (!is_null($request->client_type)) {
+            if (!is_null($client_type)) {
                 $query->where('client_category_id', $client_type);
             }
             $clients = $query->orderBy('name', 'asc')->get();
@@ -1573,10 +1573,10 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
             $client_type = $request->client_type;
             $territories = Territory::where('area_id', $area_id)->where('status', 1)->orderBy('name', 'asc')->get();
             $query = Client::with(['area'])->where('status', 1);
-            if (!is_null($request->area_id)) {
+            if (!is_null($area_id)) {
                 $query->where('area_id', $area_id);
             }
-            if (!is_null($request->client_type)) {
+            if (!is_null($client_type)) {
                 $query->where('client_category_id', $client_type);
             }
             $clients = $query->orderBy('name', 'asc')->get();
@@ -1586,10 +1586,11 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
             $territory_id = $request->territory_id;
             $client_type = $request->client_type;
             $query = Client::with(['area'])->where('status', 1);
-            if (!is_null($request->territory_id)) {
+            if (!is_null($territory_id)) {
                 $query->where('territory_id', $territory_id);
             }
-            if (!is_null($request->client_category_id)) {
+            // bug fix: age $request->client_category_id check kora hocchilo, kintu value ashe client_type theke
+            if (!is_null($client_type)) {
                 $query->where('client_category_id', $client_type);
             }
             $clients = $query->orderBy('name', 'asc')->get();
@@ -1603,36 +1604,92 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
         $territory_id = $request->territory_id;
         $client_category_id = $request->client_type;
         $client_id = $request->client_id;
-
-        $query = DB::table('view_client_sales');
         $company_id = Auth::user()->company_id;
+
+        // ---------- Base client query (direct tables) ----------
+        $base = DB::table('clients as c')
+            ->join('areas as a', 'a.id', '=', 'c.area_id')
+            ->where('c.status', 1)
+            ->whereNull('c.deleted_at');
+
         if ($company_id) {
-            $query->where('company_id', $company_id);
+            $base->where('c.company_id', $company_id);
         }
         if (!is_null($client_category_id)) {
-            $query->where('client_category_id', $client_category_id);
+            $base->where('c.client_category_id', $client_category_id);
         }
         if (!is_null($region_id)) {
-            $query->where('region_id', $region_id);
+            $base->where('a.region_id', $region_id);
         }
         if (!is_null($area_id)) {
-            $query->where('area_id', $area_id);
+            $base->where('c.area_id', $area_id);
         }
         if (!is_null($territory_id)) {
-            $query->where('territory_id', $territory_id);
+            $base->where('c.territory_id', $territory_id);
         }
-        $all_clients = $query->select('client_id as id', 'client_name as name')->groupBy('client_id')->orderBy('client_name', 'asc')->get();
+
+        // Filter dropdown-er jonno shob client
+        $all_clients = (clone $base)
+            ->select('c.id', 'c.name')
+            ->orderBy('c.name', 'asc')
+            ->get();
+
+        // Jader sales ache sudhu tader list
+        $clientsQuery = (clone $base)
+            ->whereExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('sales as s')
+                    ->whereColumn('s.client_id', 'c.id')
+                    ->whereNull('s.deleted_at')
+                    ->where('s.status', 1);
+            });
         if ($client_id) {
-            $query->whereIn('client_id', $client_id);
+            $clientsQuery->whereIn('c.id', $client_id);
         }
-        $clients = $query->select('client_id', 'client_name')->whereNotNull('amount')->groupBy('client_id')->orderBy('client_name', 'asc')->get();
+        $clients = $clientsQuery
+            ->select('c.id as client_id', 'c.name as client_name')
+            ->orderBy('c.name', 'asc')
+            ->get();
 
         $data = [];
         if ($request->has('filter')) {
             $client_ids = $clients->pluck('client_id')->toArray();
-            $client_sales = DB::table('view_client_sales')->whereIn('client_id', $client_ids)->get();
-            $client_returns = DB::table('view_client_returns')->whereIn('client_id', $client_ids)->get();
-            $client_collections = DB::table('view_client_collections')->whereIn('client_id', $client_ids)->get();
+
+            // Sales (invoice wise)
+            $client_sales = DB::table('sales as s')
+                ->whereIn('s.client_id', $client_ids)
+                ->whereNull('s.deleted_at')
+                ->where('s.status', 1)
+                ->select(
+                    's.client_id',
+                    's.date',
+                    's.total_amount as amount',
+                    's.total_paid',
+                    's.staff_id'
+                )
+                ->get();
+
+            // Approved sales return
+            $client_returns = DB::table('sales_returns as sr')
+                ->whereIn('sr.client_id', $client_ids)
+                ->whereNull('sr.deleted_at')
+                ->where('sr.approve', 1)
+                ->select('sr.client_id', 'sr.date', 'sr.amount')
+                ->get();
+
+            // Collections
+            $client_collections = DB::table('collections as col')
+                ->whereIn('col.client_id', $client_ids)
+                ->whereNull('col.deleted_at')
+                ->select(
+                    'col.client_id',
+                    'col.payment_date as date',
+                    'col.amount',
+                    'col.collection_type',
+                    'col.payment_type'
+                )
+                ->get();
+
             $data = [
                 'clients' => $clients,
                 'client_sales' => $client_sales,
@@ -1641,14 +1698,14 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
                 'first_of_month' => Carbon::create($year, $month)->firstOfMonth()->format('Y-m-d'),
                 'last_of_month' => Carbon::create($year, $month)->lastOfMonth()->format('Y-m-d'),
                 'first_of_year' => Carbon::create($year)->firstOfYear()->format('Y-m-d'),
-                'last_of_year' => Carbon::create($year)->lastofYear()->format('Y-m-d'),
-                'previous_year' => Carbon::create($year)->firstOfYear()->format('Y-m-d')
+                'last_of_year' => Carbon::create($year)->lastOfYear()->format('Y-m-d'),
+                'previous_year' => Carbon::create($year)->firstOfYear()->format('Y-m-d'),
             ];
         }
 
         if (!is_null($request->print)) {
-            if (Auth::user()->company_id) {
-                $company = Company::find(Auth::user()->company_id);
+            if ($company_id) {
+                $company = Company::find($company_id);
                 $title = $company->name;
                 $informations = $company->address . '</br>' . $company->phone . ', ' . $company->email . ', ' . $company->website;
             } else {
@@ -1657,7 +1714,6 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
             }
 
             $report_title = 'Sales Realization For The Month Of ' . date('F', mktime(0, 0, 0, $month, 10)) . ' - ' . $year;
-            // return view('admin.reports.sales_realization.print', compact('title', 'informations', 'report_title', 'month', 'year', 'data'));
             $pdf = Pdf::loadView('admin.reports.sales_realization.print', compact('title', 'informations', 'report_title', 'month', 'year', 'data'));
             $pdf->setPaper('A4', 'landscape');
             return $pdf->stream('sales_realization_' . date('d_m_Y_H_i_s') . '.pdf');
@@ -1666,17 +1722,14 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
         $title = 'Sales Realization';
         $filter_link = Route('admin.sales-realization.index');
         $regions = Region::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($region_id) {
-            $areas = Area::where('status', 1)->where('region_id', $region_id)->orderBy('name', 'asc')->get();
-        } else {
-            $areas = [];
-        }
-        if ($area_id) {
-            $territories = Territory::where('status', 1)->where('area_id', $area_id)->orderBy('name', 'asc')->get();
-        } else {
-            $territories = [];
-        }
+        $areas = $region_id
+            ? Area::where('status', 1)->where('region_id', $region_id)->orderBy('name', 'asc')->get()
+            : [];
+        $territories = $area_id
+            ? Territory::where('status', 1)->where('area_id', $area_id)->orderBy('name', 'asc')->get()
+            : [];
         $categories = ClientCategory::where('status', 1)->orderBy('name', 'asc')->get();
+
         return view('admin.reports.sales_realization.index', compact('title', 'filter_link', 'regions', 'areas', 'territories', 'categories', 'all_clients', 'client_id', 'region_id', 'area_id', 'territory_id', 'client_category_id', 'month', 'year', 'data'));
     }
 

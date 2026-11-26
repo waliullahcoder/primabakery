@@ -4,7 +4,7 @@
     <input type="hidden" name="print" value="">
     <input type="hidden" name="filter" value="1">
     <div class="row g-3">
-        <div class="col-md-4 col-sm-6">
+        <!-- <div class="col-md-4 col-sm-6">
             <label for="region_id" class="form-label"><b>Region</b></label>
             <select name="region_id" id="region_id" class="form-select select" data-placeholder="Select Region">
                 <option value=""></option>
@@ -43,7 +43,7 @@
                         {{ $category->name }}</option>
                 @endforeach
             </select>
-        </div>
+        </div> -->
         <div class="col-lg-6 col-md-4 col-sm-6">
             <label for="client_id" class="form-label"><b>Client</b></label>
             <select name="client_id[]" id="client_id" class="form-select select" data-placeholder="Select Client" multiple>
@@ -55,7 +55,7 @@
                 @endforeach
             </select>
         </div>
-        <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="col-lg-3 col-md-4 col-sm-6">
             <label for="month" class="form-label"><b>Month</b></label>
             @php
                 $months = ['1' => 'January', '2' => 'February', '3' => 'March', '4' => 'April', '5' => 'May', '6' => 'June', '7' => 'July', '8' => 'August', '9' => 'September', '10' => 'October', '11' => 'November', '12' => 'December'];
@@ -68,7 +68,7 @@
                 @endforeach
             </select>
         </div>
-        <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="col-lg-3 col-md-4 col-sm-6">
             <label for="year" class="form-label"><b>Year</b></label>
             <select name="year" id="year" class="form-select select" data-placeholder="Select Year">
                 @for ($i = date('Y'); $i >= 2022; $i--)
