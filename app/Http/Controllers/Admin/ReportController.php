@@ -648,27 +648,14 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
                 $title = 'Company Name Goes Here.';
                 $informations = 'Company address will goes here </br> Mobile: 0967XXXXXX, Email: youremail@gmail.com, www.website.com';
             }
-            $query = CollectionHistory::query();
 
-            if (!is_null($collection_type)) {
-                $query->where('collection_type', $collection_type);
-            }
-            if (!is_null($client_id)) {
-                $query->whereIn('client_id', $client_id);
-            }
-            if (!is_null($staff_id)) {
-                $query->whereIn('staff_id', $staff_id);
-            }
-            $query->where('date', '>=', $start_date)->where('date', '<=', $end_date);
+            $data = CollectionHistoryDataTable::reportQuery($request)->get();
 
-            if ($report_type == 'summary') {
-                $report_title = 'Collection History Report <br> <span class="text-sm">' . date('d-m-Y', strtotime($start_date)) . ' To ' . date('d-m-Y', strtotime($end_date)) . '</span>';
-                $data = $query->select('*', DB::raw('SUM(amount) as total_amount'))->groupBy('client_id')->get();
-            } elseif ($report_type == 'history') {
-                $report_title = 'Collection Summary Report <br> <span class="text-sm">' . date('d-m-Y', strtotime($start_date)) . ' To ' . date('d-m-Y', strtotime($end_date)) . '</span>';
-                $data = $query->orderBy('date', 'desc')->get();
-            }
-            // return view('admin.reports.collection_history.print', compact('title', 'informations', 'report_title', 'report_type', 'collection_type', 'data'));
+            $range = date('d-m-Y', strtotime($start_date)) . ' To ' . date('d-m-Y', strtotime($end_date));
+            $report_title = $report_type == 'summary'
+                ? 'Collection Summary Report <br> <span class="text-sm">' . $range . '</span>'
+                : 'Collection History Report <br> <span class="text-sm">' . $range . '</span>';
+
             $pdf = Pdf::loadView('admin.reports.collection_history.print', compact('title', 'informations', 'report_title', 'report_type', 'collection_type', 'data'));
             return $pdf->stream('collection_history_' . date('d_m_Y_h_i_s') . '.pdf');
         }

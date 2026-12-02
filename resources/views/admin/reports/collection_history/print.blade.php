@@ -40,7 +40,7 @@
                     <th class="text-center" width="40px">SL#</th>
                     <th>Date</th>
                     <th>Client Name</th>
-                    <th>Employee Name</th>
+                    <!-- <th>Employee Name</th> -->
                     <th>Payment No</th>
                     <th>Pay Mode</th>
                     <th class="text-right">Amount</th>
@@ -52,7 +52,7 @@
                         <td class="text-center" width="40px">{{ $loop->iteration }}</td>
                         <td>{{ date('d-m-Y', strtotime($row->date)) }}</td>
                         <td>{{ $row->client_name }}</td>
-                        <td>{{ $row->staff_name }}</td>
+                        <!-- <td>{{ $row->staff_name }}</td> -->
                         <td>{{ $row->payment_no }}</td>
                         <td>{{ $row->payment_type }}</td>
                         <td class="text-right">{{ number_format($row->amount, 2, '.', ',') }}</td>
@@ -61,7 +61,7 @@
             </tbody>
             <tfoot>
                 <tr>
-                    <td class="text-right" colspan="6"><b>Total Summary</b></td>
+                    <td class="text-right" colspan="5"><b>Total Summary</b></td>
                     <td class="text-right" colspan="1"><b>{{ number_format($data->sum('amount'), 2, '.', ',') }}</b>
                     </td>
                 </tr>

@@ -54,7 +54,7 @@ class AdminController extends Controller
         }
     }
 
-    public function dashboard()
+   public function dashboard()
     {
         if (request()->ajax()) {
             $date = date('Y-m-d');
@@ -121,9 +121,18 @@ class AdminController extends Controller
                 }
             }
 
-            return response()->json(['status' => 'success', 'month' => $monthlyData['month'], 'sales_amount' => $monthlyData['sales_amount'], 'collection_amount' => $monthlyData['collection_amount'], 'two_years_months' => $two_years_months, 'two_years_sales' => $two_years_sales, 'two_years_collections' => $two_years_collections]);
+            return response()->json([
+                'status' => 'success',
+                'month' => $monthlyData['month'],
+                'sales_amount' => $monthlyData['sales_amount'],
+                'collection_amount' => $monthlyData['collection_amount'],
+                'two_years_months' => $two_years_months,
+                'two_years_sales' => $two_years_sales,
+                'two_years_collections' => $two_years_collections,
+            ]);
         }
 
+        // ---------- Summary cards ----------
         $offlineSales = SalesList::with(['sales'])->whereHas('sales', function ($q) {
             $q->whereNull('deleted_at');
         })->sum(DB::raw('amount - discount'));
@@ -135,70 +144,110 @@ class AdminController extends Controller
 
         $collections = Collection::where('collection_type', '!=', 'adjust')->whereNull('deleted_at')->sum('amount');
 
-        $outstanding = $totalSales - $collections;
+        $outstanding   = $totalSales - $collections;
         $total_clients = Client::where('status', 1)->count();
-        $lifting = LiftingProduct::sum(DB::raw('total_amount - discount'));
+        $lifting       = LiftingProduct::sum(DB::raw('total_amount - discount'));
         $liftingReturn = LiftingReturnList::with('return')->whereHas('return')->sum(DB::raw('amount - lifting_discount'));
-        $paid = VendorPayment::where('type', '!=', 'adjust')->sum('amount');
-        $paymentDue = $lifting - ($liftingReturn + $paid);
+        $paid          = VendorPayment::where('type', '!=', 'adjust')->sum('amount');
+        $paymentDue    = $lifting - ($liftingReturn + $paid);
 
-        $query = DB::table('view_liftings');
+        // ---------- Stock value (view chhara, direct table theke) ----------
         $company_id = Auth::user()->company_id;
-        if ($company_id) {
-            $query->where('company_id', $company_id);
-        }
-        $store_id = Store::where('status', 1)->get(['id'])->pluck('id')->toArray();
-      $product_prices = $query
-    ->whereIn('store_id', $store_id)
-    ->whereNotNull('date')
-    ->groupBy('product_id', 'name', 'code', 'attribute_name', 'category_name', 'sale_price')
-    ->orderBy('name', 'asc')
-    ->get(['product_id', 'name', 'code', 'attribute_name', 'category_name', 'sale_price']);
-        $product_ids = $product_prices->pluck('product_id')->toArray();
+        $store_id   = Store::where('status', 1)->pluck('id')->toArray();
 
-        $liftings = DB::table('view_liftings')->whereIn('store_id', $store_id)->whereNotNull('date')->whereIn('product_id', $product_ids)->select('product_id', 'name', 'code', 'category_name', 'attribute_name', 'qty', 'amount')->orderBy('name', 'asc')->get();
-        $lifting_returns = DB::table('view_lifting_returns')->whereNotNull('date')->whereIn('product_id', $product_ids)->whereIn('store_id', $store_id)->get();
-        $sales = DB::table('view_sales')->whereNotNull('date')->whereIn('product_id', $product_ids)->whereIn('store_id', $store_id)->get();
-        $sales_returns = DB::table('view_sales_returns')->whereNotNull('date')->whereIn('product_id', $product_ids)->whereIn('store_id', $store_id)->get();
-        $online_sales = DB::table('view_online_sales')->whereNotNull('store_id')->whereIn('product_id', $product_ids)->whereIn('store_id', $store_id)->get();
+        // Lifting (purchase) - product wise qty & amount
+        $liftings = DB::table('lifting_products as lp')
+            ->join('liftings as l', 'l.id', '=', 'lp.lifting_id')
+            ->whereNull('l.deleted_at')
+            ->whereIn('lp.store_id', $store_id)
+            ->when($company_id, fn($q) => $q->where('lp.company_id', $company_id))
+            ->groupBy('lp.product_id')
+            ->select(
+                'lp.product_id',
+                DB::raw('SUM(lp.qty) as qty'),
+                DB::raw('SUM(lp.total_amount - lp.discount) as amount')
+            )
+            ->get()
+            ->keyBy('product_id');
+
+        // Purchase return
+        $lifting_returns = DB::table('lifting_return_lists as lrl')
+            ->join('lifting_returns as lr', 'lr.id', '=', 'lrl.lifting_return_id')
+            ->whereNull('lr.deleted_at')
+            ->whereIn('lrl.store_id', $store_id)
+            ->when($company_id, fn($q) => $q->where('lrl.company_id', $company_id))
+            ->groupBy('lrl.product_id')
+            ->select('lrl.product_id', DB::raw('SUM(lrl.qty) as qty'))
+            ->pluck('qty', 'product_id');
+
+        // Offline sales
+        $sales = DB::table('sales_lists as sl')
+            ->join('sales as s', 's.id', '=', 'sl.sales_id')
+            ->whereNull('s.deleted_at')
+            ->whereIn('sl.store_id', $store_id)
+            ->when($company_id, fn($q) => $q->where('sl.company_id', $company_id))
+            ->groupBy('sl.product_id')
+            ->select('sl.product_id', DB::raw('SUM(sl.qty) as qty'))
+            ->pluck('qty', 'product_id');
+
+        // Sales return (approved)
+        $sales_returns = DB::table('sales_return_lists as srl')
+            ->join('sales_returns as sr', 'sr.id', '=', 'srl.sales_return_id')
+            ->whereNull('sr.deleted_at')
+            ->where('sr.approve', 1)
+            ->whereIn('srl.store_id', $store_id)
+            ->when($company_id, fn($q) => $q->where('srl.company_id', $company_id))
+            ->groupBy('srl.product_id')
+            ->select('srl.product_id', DB::raw('SUM(srl.qty) as qty'))
+            ->pluck('qty', 'product_id');
+
+        // Online sales
+        $online_sales = DB::table('order_products as op')
+            ->join('orders as o', 'o.id', '=', 'op.order_id')
+            ->whereNull('o.deleted_at')
+            ->whereNotNull('o.store_id')
+            ->whereIn('o.store_id', $store_id)
+            ->where('op.sold', 1)
+            ->when($company_id, fn($q) => $q->where('o.company_id', $company_id))
+            ->groupBy('op.product_id')
+            ->select('op.product_id', DB::raw('SUM(op.quantity) as qty'))
+            ->pluck('qty', 'product_id');
+
+        // Jei product gulo lifting hoyeche tader sale price
+        $product_prices = DB::table('products as p')
+            ->join('product_prices as pp', 'pp.product_id', '=', 'p.id')
+            ->whereIn('p.id', $liftings->keys())
+            ->select('p.id as product_id', 'pp.sale_price')
+            ->get();
 
         $total_lifting_amount = 0;
-        $total_sales_amount = 0;
+        $total_sales_amount   = 0;
 
-        $data = [
-            'product_prices' => $product_prices,
-            'store_id' => $store_id,
-            'liftings' => $liftings,
-            'lifting_returns' => $lifting_returns,
-            'sales' => $sales,
-            'sales_returns' => $sales_returns,
-            'online_sales' => $online_sales,
-        ];
+        foreach ($product_prices as $row) {
+            $lifting_row = $liftings[$row->product_id];
+            $lifting_qty = (float) $lifting_row->qty;
+            $avg_price   = $lifting_qty > 0 ? $lifting_row->amount / $lifting_qty : 0;
 
-        foreach ($data['product_prices'] as $row) {
-            $liftings = $data['liftings']->where('product_id', $row->product_id)->sum('qty');
-            $lifting_amount = $data['liftings']->where('product_id', $row->product_id)->sum('amount');
-            $avarage_lifting_price = $lifting_amount / $liftings;
+            $balance_qty = $lifting_qty
+                + ($sales_returns[$row->product_id] ?? 0)
+                - ($lifting_returns[$row->product_id] ?? 0)
+                - ($sales[$row->product_id] ?? 0)
+                - ($online_sales[$row->product_id] ?? 0);
 
-            $lifting_returns = $data['lifting_returns']->where('product_id', $row->product_id)->sum('qty');
-            $sales = $data['sales']->where('product_id', $row->product_id)->sum('qty');
-            $sales_returns = $data['sales_returns']->where('product_id', $row->product_id)->sum('qty');
-            $online_sales = $data['online_sales']->where('product_id', $row->product_id)->sum('qty');
-            $balance_qty = $liftings + $sales_returns - $lifting_returns - $sales  - $online_sales;
-
-            $total_lifting_amount += $balance_qty * $avarage_lifting_price;
-            $total_sales_amount += $balance_qty * $row->sale_price;
+            $total_lifting_amount += $balance_qty * $avg_price;
+            $total_sales_amount   += $balance_qty * $row->sale_price;
         }
 
         $info = [
-            'clients' => number_format($total_clients),
-            'sales' => number_format($totalSales, 2, '.', ','),
+            'clients'     => number_format($total_clients),
+            'sales'       => number_format($totalSales, 2, '.', ','),
             'collections' => number_format($collections, 2, '.', ','),
             'outstanding' => number_format($outstanding, 2, '.', ','),
             'payment_due' => number_format($paymentDue, 2, '.', ','),
             'stock_value' => number_format($total_lifting_amount, 2, '.', ','),
         ];
 
+        // ---------- Region wise sales ----------
         $RegionSales = [];
         $regions = Region::where('status', 1)->orderBy('name', 'asc')->get();
         foreach ($regions as $region) {
@@ -208,19 +257,17 @@ class AdminController extends Controller
                 $query->whereNull('deleted_at');
             })->sum(DB::raw('amount - discount'));
 
-            $salesReturn = SalesReturnList::with('return', 'return.client.area')->whereHas('return')->whereHas('return.client.area',  function ($query) use ($region_id) {
+            $salesReturn = SalesReturnList::with('return', 'return.client.area')->whereHas('return')->whereHas('return.client.area', function ($query) use ($region_id) {
                 $query->where('region_id', $region_id);
                 $query->whereNull('deleted_at')->where('approve', 1);
             })->sum(DB::raw('amount - sales_discount'));
             $totalSales = $offlineSales - $salesReturn;
 
-            $data = ['name' => $region->name, 'amount' => number_format($totalSales, 2, '.', '')];
-            array_push($RegionSales, $data);
+            $RegionSales[] = ['name' => $region->name, 'amount' => number_format($totalSales, 2, '.', '')];
         }
 
         return view('admin.profile.dashbaord', compact('info', 'RegionSales'));
     }
-
     /**
      * Manage Sidebar
      */

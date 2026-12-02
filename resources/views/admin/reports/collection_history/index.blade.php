@@ -3,7 +3,7 @@
 @section('form')
     <input type="hidden" name="print" value="">
     <div class="row g-3">
-        <div class="col-md-4 col-sm-6">
+        <!-- <div class="col-md-4 col-sm-6">
             <label for="report_type" class="form-label"><b>Report Type</b></label>
             <select name="report_type" id="report_type" class="form-select select" data-placeholder="Report Type">
                 <option value="history" {{ $report_type == 'history' ? 'selected' : '' }}>History</option>
@@ -19,15 +19,15 @@
                 <option value="adjust" {{ $collection_type == 'adjust' ? 'selected' : '' }}>Adjustment</option>
                 <option value="collection" {{ $collection_type == 'collection' ? 'selected' : '' }}>Collection</option>
             </select>
-        </div>
-        <div class="col-md-4 col-sm-6">
+        </div> -->
+        <div class="col-md-6 col-sm-6">
             <label for="date_range" class="form-label"><b>Date</b></label>
             <input type="text" class="form-control date-range" name="date_range" id="date_range"
                 placeholder="{{ __('Select Date Range') }}" data-time-picker="true" data-format="DD-MM-Y"
                 data-separator=" to " autocomplete="off" required
                 value="{{ date('d-m-Y', strtotime($start_date)) . ' to ' . date('d-m-Y', strtotime($end_date)) }}">
         </div>
-        <div class="col-sm-6">
+        <!-- <div class="col-sm-6">
             <label for="staff_id" class="form-label"><b>Staff</b></label>
             <select name="staff_id[]" id="staff_id" class="form-select select" data-placeholder="Select Staff" multiple>
                 <option value=""></option>
@@ -38,7 +38,7 @@
                     </option>
                 @endforeach
             </select>
-        </div>
+        </div> -->
         <div class="col-sm-6">
             <label for="client_id" class="form-label"><b>Client</b></label>
             <select name="client_id[]" id="client_id" class="form-select select" data-placeholder="Select Client" multiple>
