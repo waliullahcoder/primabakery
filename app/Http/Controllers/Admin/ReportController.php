@@ -554,62 +554,43 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
         $start_date = date('Y-m-d', strtotime($range[0]));
         $end_date   = date('Y-m-d', strtotime($range[1] ?? $range[0]));
     }
- 
     // ---------- PDF print ----------
     if ($request->filled('print')) {
-        if (Auth::user()->company_id) {
-            $company = Company::find(Auth::user()->company_id);
-            $title = $company->name;
-            $informations = $company->address . '</br>' . $company->phone . ', ' . $company->email . ', ' . $company->website;
-        } else {
-            $title = 'Company Name Goes Here.';
-            $informations = 'Company address will goes here </br> Mobile: 0967XXXXXX, Email: youremail@gmail.com, www.website.com';
-        }
- 
-        $range_text = $start_date
-            ? date('d-m-Y', strtotime($start_date)) . ' To ' . date('d-m-Y', strtotime($end_date))
-            : 'All Dates';
-        $report_title = 'Sales History Report <br> <span class="text-sm">' . $range_text . '</span>';
- 
-        // DataTable er query() ei filter apply kore, tai table/excel/print shob same data dey
-        
-        
-        $data = $dataTable->query($request, new Sales())->get();
-
-        $total = $data->sum('total_amount');
-
-        $total_discount = $data->sum('discount');
-
-        $net_total = $data->sum(function ($row) {
-            return (float) $row->total_amount - (float) $row->discount;
-        });
-
-        $total_paid = $data->sum('total_paid');
-
-        $pdf = Pdf::loadView(
-            'admin.reports.sales_history.print',
-            compact(
-                'title',
-                'informations',
-                'report_title',
-                'data',
-                'total',
-                'total_discount',
-                'net_total',
-                'total_paid'
-            )
-        );
-
-        $pdf->setPaper('A4', 'landscape');
-
-        return $pdf->stream(
-            'sales_history_' . date('d_m_Y_h_i_s') . '.pdf'
-        );
-
-
-        $pdf->setPaper('A4', 'landscape');
-        return $pdf->stream('sales_history_' . date('d_m_Y_h_i_s') . '.pdf');
+    if (Auth::user()->company_id) {
+        $company = Company::find(Auth::user()->company_id);
+        $title = $company->name;
+        $informations = $company->address . '</br>' . $company->phone . ', ' . $company->email . ', ' . $company->website;
+    } else {
+        $title = 'Company Name Goes Here.';
+        $informations = 'Company address will goes here </br> Mobile: 0967XXXXXX, Email: youremail@gmail.com, www.website.com';
     }
+
+    $range_text = $start_date
+        ? date('d-m-Y', strtotime($start_date)) . ' To ' . date('d-m-Y', strtotime($end_date))
+        : 'All Dates';
+    $report_title = 'Sales History Report <br> <span class="text-sm">' . $range_text . '</span>';
+
+    $data = $dataTable->query($request, new Sales())->get();
+
+    $total          = $data->sum('total_amount');
+    $total_discount = $data->sum('discount');
+    $net_total      = $data->sum(fn ($row) => (float) $row->total_amount - (float) $row->discount);
+    $total_paid     = $data->sum('total_paid');
+
+    $auto_print = true;
+
+    return view('admin.reports.sales_history.print', compact(
+        'title',
+        'informations',
+        'report_title',
+        'data',
+        'total',
+        'total_discount',
+        'net_total',
+        'total_paid',
+        'auto_print'
+    ));
+}
  
     // ---------- Page data ----------
     $title       = 'Sales History Report';

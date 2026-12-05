@@ -65,6 +65,13 @@
             font-weight: bold;
         }
     </style>
+    <style>
+    @page {
+        /* size: A4 landscape; */
+        size: A4 portrait;
+        margin: 10mm;
+    }
+</style>
 </head>
 
 <body>
@@ -205,3 +212,10 @@
 </body>
 
 </html>
+@if(!empty($auto_print))
+<script>
+    window.addEventListener('load', function () {
+        window.print();
+    });
+</script>
+@endif
