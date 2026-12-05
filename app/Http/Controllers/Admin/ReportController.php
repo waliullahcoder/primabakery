@@ -1845,118 +1845,137 @@ public function salesHistroy(Request $request, SalesHistoryDataTable $dataTable)
         return view('admin.reports.lifting_realization.index', compact('title', 'filter_link', 'vendors', 'vendor_id', 'year', 'month', 'data'));
     }
 
-    public function clientOutstanding(Request $request)
-    {
-        if ($request->ajax() && $request->has('get_location')) {
-            if ($request->distribution == 'region') {
-                $locations = Region::where('status', 1)->orderBy('name', 'asc')->get();
-                return response()->json(['status' => 'success', 'locations' => $locations]);
-            }
-            if ($request->distribution == 'area') {
-                $locations = Area::where('status', 1)->orderBy('name', 'asc')->get();
-                return response()->json(['status' => 'success', 'locations' => $locations]);
-            }
-            if ($request->distribution == 'territory') {
-                $locations = Territory::where('status', 1)->orderBy('name', 'asc')->get();
-                return response()->json(['status' => 'success', 'locations' => $locations]);
-            }
-        }
-
-        $staff_id = $request->staff_id;
-        $distribution = $request->distribution;
-        $location_id = $request->location_id;
-        $date_range = explode('to', $request->date_range);
-        $start_date = !is_null($request->date_range) ? date('Y-m-d', strtotime($date_range[0])) : date('Y-m-01');
-        $end_date = !is_null($request->date_range) ? date('Y-m-d', strtotime($date_range[1])) : date('Y-m-t');
-
-        $data = [];
-        if ($request->has('filter')) {
-            $company_id = Auth::user()->company_id;
-            $query = DB::table('view_client_sales');
-            if ($company_id) {
-                $query->where('company_id', $company_id);
-            }
-            if (!is_null($staff_id)) {
-                $query->where('staff_id', $staff_id);
-            }
-            if ($distribution == 'region' && !is_null($location_id)) {
-                $query->where('region_id', $location_id);
-            }
-            if ($distribution == 'area' && !is_null($location_id)) {
-                $query->where('area_id', $location_id);
-            }
-            if ($distribution == 'territory' && !is_null($location_id)) {
-                $query->where('territory_id', $location_id);
-            }
-            $clients = $query->whereNotNull('date')->groupBy('client_id')->orderBy('client_name', 'asc')->get();
-            $client_ids = $clients->pluck('client_id')->toArray();
-
-            $query = DB::table('view_client_sales');
-            if ($company_id) {
-                $query->where('company_id', $company_id);
-            }
-            if (!is_null($staff_id)) {
-                $query->where('staff_id', $staff_id);
-            }
-            if ($distribution == 'region' && !is_null($location_id)) {
-                $query->where('region_id', $location_id);
-            }
-            if ($distribution == 'area' && !is_null($location_id)) {
-                $query->where('area_id', $location_id);
-            }
-            if ($distribution == 'territory' && !is_null($location_id)) {
-                $query->where('territory_id', $location_id);
-            }
-            $total_sales = $query->whereNotNull('date')->orderBy('client_name', 'asc')->get();
-
-            // ====== ************************************** ====== //
-            $total_returns = DB::table('view_client_returns')->whereIn('client_id', $client_ids)->get();
-            $total_collections = DB::table('view_client_collections')->whereIn('client_id', $client_ids)->get();
-            // ====== ************************************** ====== //
-
-            $data = [
-                'clients' => $clients,
-                'opening_sales' => $total_sales->where('date', '<', $start_date),
-                'opening_returns' => $total_returns->where('date', '<', $start_date),
-                'opening_collections' => $total_collections->where('payment_date', '<', $start_date),
-                'sales' => $total_sales->where('date', '>=', $start_date)->where('date', '<=', $end_date),
-                'returns' => $total_returns->where('date', '>=', $start_date)->where('date', '<=', $end_date),
-                'collections' => $total_collections->where('payment_date', '>=', $start_date)->where('payment_date', '<=', $end_date),
-            ];
-        }
-
-        if (!is_null($request->print)) {
-            if (Auth::user()->company_id) {
-                $company = Company::find(Auth::user()->company_id);
-                $title = $company->name;
-                $informations = $company->address . '</br>' . $company->phone . ', ' . $company->email . ', ' . $company->website;
-            } else {
-                $title = 'Company Name Goes Here.';
-                $informations = 'Company address will goes here </br> Mobile: 0967XXXXXX, Email: youremail@gmail.com, www.website.com';
-            }
-
-            $report_title = 'Client Outstanding Ratio';
-            // return view('admin.reports.client_outstanding.print', compact('title', 'informations', 'report_title', 'start_date', 'end_date', 'data'));
-            $pdf = Pdf::loadView('admin.reports.client_outstanding.print', compact('title', 'informations', 'report_title', 'start_date', 'end_date', 'data'));
-            $pdf->setPaper('A4', 'landscape');
-            return $pdf->stream('client_outstanding_' . date('d_m_Y_h_i_s') . '.pdf');
-        }
-
-        $title = 'Client Outstanding';
-        $filter_link = Route('admin.client-outstanding.index');
-        $staffs = Staff::where('status', 1)->where('type', 'sales')->orderBy('name', 'asc')->get();
-        $distributions = ['region' => 'Region', 'area' => 'Area', 'territory' => 'Territory'];
-        $locations = [];
-        if (!is_null($distribution) && $distribution == 'region') {
+public function clientOutstanding(Request $request)
+{
+    if ($request->ajax() && $request->has('get_location')) {
+        if ($request->distribution == 'region') {
             $locations = Region::where('status', 1)->orderBy('name', 'asc')->get();
-        } elseif (!is_null($distribution) && $distribution == 'area') {
-            $locations = Area::where('status', 1)->orderBy('name', 'asc')->get();
-        } elseif (!is_null($distribution) && $distribution == 'territory') {
-            $locations = Territory::where('status', 1)->orderBy('name', 'asc')->get();
+            return response()->json(['status' => 'success', 'locations' => $locations]);
         }
-
-        return view('admin.reports.client_outstanding.index', compact('title', 'filter_link', 'staffs', 'distributions', 'locations', 'staff_id', 'distribution', 'location_id', 'start_date', 'end_date', 'data'));
+        if ($request->distribution == 'area') {
+            $locations = Area::where('status', 1)->orderBy('name', 'asc')->get();
+            return response()->json(['status' => 'success', 'locations' => $locations]);
+        }
+        if ($request->distribution == 'territory') {
+            $locations = Territory::where('status', 1)->orderBy('name', 'asc')->get();
+            return response()->json(['status' => 'success', 'locations' => $locations]);
+        }
     }
+
+    $staff_id = $request->staff_id;
+    $distribution = $request->distribution;
+    $location_id = $request->location_id;
+    $date_range = explode('to', $request->date_range);
+    $start_date = !is_null($request->date_range) ? date('Y-m-d', strtotime($date_range[0])) : date('Y-m-01');
+    $end_date = !is_null($request->date_range) ? date('Y-m-d', strtotime($date_range[1])) : date('Y-m-t');
+
+    $data = [];
+    if ($request->has('filter')) {
+        $company_id = Auth::user()->company_id;
+
+        // Sales amount (net) = total_amount - discount
+        // Jodi apnar sales.total_amount already discount er por hoy, tahole ekhane sudhu 's.total_amount' likhun.
+        $netSales = '(s.total_amount - s.discount)';
+
+        // 1) Client wise sales (opening + period) : sales + clients + areas + staff
+        $clients = DB::table('sales as s')
+            ->join('clients as c', 'c.id', '=', 's.client_id')
+            ->join('areas as a', 'a.id', '=', 'c.area_id')
+            ->leftJoin('staff as st', 'st.id', '=', 's.staff_id')
+            ->whereNull('s.deleted_at')
+            ->whereNotNull('s.date')
+            ->when($company_id, fn($q) => $q->where('s.company_id', $company_id))
+            ->when(!is_null($staff_id), fn($q) => $q->where('s.staff_id', $staff_id))
+            ->when($distribution == 'region' && !is_null($location_id), fn($q) => $q->where('a.region_id', $location_id))
+            ->when($distribution == 'area' && !is_null($location_id), fn($q) => $q->where('c.area_id', $location_id))
+            ->when($distribution == 'territory' && !is_null($location_id), fn($q) => $q->where('c.territory_id', $location_id))
+            ->selectRaw("
+                c.id as client_id,
+                c.name as client_name,
+                c.phone as client_phone,
+                MAX(st.name) as staff_name,
+                SUM(CASE WHEN DATE(s.date) < ? THEN {$netSales} ELSE 0 END) as opening_sales,
+                SUM(CASE WHEN DATE(s.date) BETWEEN ? AND ? THEN {$netSales} ELSE 0 END) as period_sales
+            ", [$start_date, $start_date, $end_date])
+            ->groupBy('c.id', 'c.name', 'c.phone')
+            ->orderBy('c.name', 'asc')
+            ->get();
+
+        $client_ids = $clients->pluck('client_id')->toArray();
+
+        // 2) Client wise returns (approved only) : sales_returns
+        $returns = DB::table('sales_returns')
+            ->whereNull('deleted_at')
+            ->where('approve', 1)
+            ->whereIn('client_id', $client_ids)
+            ->selectRaw("
+                client_id,
+                SUM(CASE WHEN `date` < ? THEN amount ELSE 0 END) as opening,
+                SUM(CASE WHEN `date` BETWEEN ? AND ? THEN amount ELSE 0 END) as period
+            ", [$start_date, $start_date, $end_date])
+            ->groupBy('client_id')
+            ->get()
+            ->keyBy('client_id');
+
+        // 3) Client wise collections : collections (return adjustment collection bad, karon return alada ber kora hocche)
+        $collections = DB::table('collections')
+            ->whereNull('deleted_at')
+            ->where('on_return', 0)
+            ->whereIn('client_id', $client_ids)
+            ->selectRaw("
+                client_id,
+                SUM(CASE WHEN payment_date < ? THEN amount ELSE 0 END) as opening,
+                SUM(CASE WHEN payment_date BETWEEN ? AND ? THEN amount ELSE 0 END) as period
+            ", [$start_date, $start_date, $end_date])
+            ->groupBy('client_id')
+            ->get()
+            ->keyBy('client_id');
+
+        // 4) Sob ek row e merge
+        $clients->transform(function ($row) use ($returns, $collections) {
+            $r = $returns->get($row->client_id);
+            $c = $collections->get($row->client_id);
+
+            $row->opening_returns = $r->opening ?? 0;
+            $row->period_returns = $r->period ?? 0;
+            $row->opening_collections = $c->opening ?? 0;
+            $row->period_collections = $c->period ?? 0;
+
+            return $row;
+        });
+
+        $data = ['clients' => $clients];
+    }
+
+    // Print header er jonno company info
+    if (Auth::user()->company_id) {
+        $company = Company::find(Auth::user()->company_id);
+        $print_title = $company->name;
+        $print_info = e($company->address) . '<br>' . e($company->phone) . ', ' . e($company->email) . ', ' . e($company->website);
+    } else {
+        $print_title = 'Company Name Goes Here.';
+        $print_info = 'Company address will goes here <br> Mobile: 0967XXXXXX, Email: youremail@gmail.com, www.website.com';
+    }
+
+    $title = 'Client Outstanding';
+    $filter_link = Route('admin.client-outstanding.index');
+    $staffs = Staff::where('status', 1)->where('type', 'sales')->orderBy('name', 'asc')->get();
+    $distributions = ['region' => 'Region', 'area' => 'Area', 'territory' => 'Territory'];
+    $locations = [];
+    if (!is_null($distribution) && $distribution == 'region') {
+        $locations = Region::where('status', 1)->orderBy('name', 'asc')->get();
+    } elseif (!is_null($distribution) && $distribution == 'area') {
+        $locations = Area::where('status', 1)->orderBy('name', 'asc')->get();
+    } elseif (!is_null($distribution) && $distribution == 'territory') {
+        $locations = Territory::where('status', 1)->orderBy('name', 'asc')->get();
+    }
+
+    return view('admin.reports.client_outstanding.index', compact(
+        'title', 'filter_link', 'staffs', 'distributions', 'locations',
+        'staff_id', 'distribution', 'location_id', 'start_date', 'end_date',
+        'data', 'print_title', 'print_info'
+    ));
+}
 
     public function SalesTargetAchievement(Request $request, SalesTargetAchivementDataTable $dataTable)
     {
