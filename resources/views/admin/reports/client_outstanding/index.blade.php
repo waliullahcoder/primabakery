@@ -192,18 +192,11 @@
     <script type="text/javascript">
         $(document).ready(function() {
             $('#dataTable').DataTable({
-                "order": false,
-                paging: false, // sob row ekshathe print hobe
+                order: false,
+                paging: false,
                 dom: 'Bfrtip',
                 buttons: [
-                    'excelHtml5',
-                    {
-                        text: '<i class="fal fa-print"></i> Print',
-                        className: 'getPrint',
-                        action: function() {
-                            window.print();
-                        }
-                    },
+                    'excelHtml5'
                 ]
             });
 
